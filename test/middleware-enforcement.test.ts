@@ -171,6 +171,23 @@ describe("middleware enforcement (e2e)", () => {
     expect(failed?.body.error).toMatchObject({ type: "GovernanceBlockedError" });
   });
 
+  it("sends a stopped tool's completion once, before WorkflowFailed", async () => {
+    const model = new FakeChatModel({ script: [aiToolCall("echo", { text: "x" }), aiFinal("done")] });
+    const { agent, evaluates } = await buildGovernedAgent({
+      model,
+      tools: [
+        makeEchoTool(() => {
+          throw new Error("fetch failed", { cause: new GovernanceBlockedError("block", "hook denied") });
+        })
+      ]
+    });
+
+    await expect(agent.invoke(humanTurn("use tool"))).rejects.toThrow("hook denied");
+    const events = evaluates.filter((e) => e.body.activity_type === "echo" || e.body.event_type === "WorkflowFailed");
+    expect(eventTypes(events)).toEqual(["ActivityStarted", "ActivityCompleted", "WorkflowFailed"]);
+    expect(events[1]?.body.error).toMatchObject({ type: "GovernanceBlockedError" });
+  });
+
   it("blocks a fresh (non-first) model call before its handler", async () => {
     // model1 reuses the pre-screen (runs), tool runs, model2 is fresh and blocked.
     const model = new FakeChatModel({ script: [aiToolCall("echo", { text: "x" }), aiFinal("done")] });

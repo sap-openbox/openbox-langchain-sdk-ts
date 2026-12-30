@@ -144,20 +144,25 @@ export function governanceCause(error: unknown): Error | null {
  * Run a model call or tool body inside its activity scope. A governance stop
  * raised by a hook inside it closes the workflow (afterAgent never runs after
  * a throw) and is rethrown as itself rather than as the client's wrapper.
+ * `orphanClose` runs first: Core may drop an ActivityCompleted that arrives
+ * after WorkflowFailed.
  */
 export async function runGoverned<R>(
   ctx: MiddlewareContext,
   turn: ObTurn,
   activityId: string,
   activityType: string,
-  invoke: () => Awaitable<R>
+  invoke: () => Awaitable<R>,
+  orphanClose?: (error: ErrorInfo) => Promise<void>
 ): Promise<R> {
   try {
     return await runWithCorrelation(ctx, turn, activityId, activityType, invoke);
   } catch (error) {
     const governance = governanceCause(error);
     if (governance === null) throw error;
-    await closeWorkflow(ctx, turn, toErrorInfo(governance));
+    const info = toErrorInfo(governance);
+    if (orphanClose) await orphanClose(info);
+    await closeWorkflow(ctx, turn, info);
     throw governance;
   }
 }

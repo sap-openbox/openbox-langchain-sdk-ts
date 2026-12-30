@@ -12,6 +12,7 @@ import { buildActivityCompleted, buildActivityStarted } from "../lifecycle-event
 import { toJsonSafe } from "../serialization.js";
 import {
   enforceGate,
+  governanceCause,
   identityFor,
   noteCompletionVerdict,
   runGoverned,
@@ -40,6 +41,8 @@ export async function handleWrapToolCall<TReq extends ToolRequestLike, TRes>(
   }
 
   const activityId = globalThis.crypto.randomUUID();
+  const sendFailed = (error: ErrorInfo) =>
+    sendToolCompleted(ctx, turn, activityId, toolName, { error });
 
   if (ctx.options.sendToolStartEvent) {
     await enforceGate(
@@ -52,21 +55,26 @@ export async function handleWrapToolCall<TReq extends ToolRequestLike, TRes>(
         activityInput: [toJsonSafe(toolArgs)]
       }),
       // On a stop verdict, close the orphan started row (failed, same id).
-      (error) => sendToolCompleted(ctx, turn, activityId, toolName, { error })
+      sendFailed
     );
   }
 
   try {
-    const result = await runGoverned(ctx, turn, activityId, toolName, () => handler(request));
+    const result = await runGoverned(
+      ctx,
+      turn,
+      activityId,
+      toolName,
+      () => handler(request),
+      sendFailed
+    );
     await sendToolCompleted(ctx, turn, activityId, toolName, { result });
     return result;
   } catch (bodyError) {
-    // Record the failed completion and rethrow. A governance stop inside the
-    // body has already closed the workflow (runGoverned); any other body
-    // failure is not a governance closure.
-    await sendToolCompleted(ctx, turn, activityId, toolName, {
-      error: toErrorInfo(bodyError)
-    });
+    // Record the failed completion and rethrow. For a governance stop inside
+    // the body, runGoverned has already sent it and closed the workflow; any
+    // other body failure is not a governance closure.
+    if (governanceCause(bodyError) === null) await sendFailed(toErrorInfo(bodyError));
     throw bodyError;
   }
 }
