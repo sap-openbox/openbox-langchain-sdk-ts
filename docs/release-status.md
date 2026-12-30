@@ -1,8 +1,9 @@
 # Release status
 
-## Version: 3.1.0
+## Version: 3.2.0
 
-- Requires `@openbox-ai/openbox-sdk-ts` `^2.2.0`.
+- Requires `@openbox-ai/openbox-sdk-ts` `^2.3.0`, the first release with OpenRouter
+  provenance.
 - OpenRouter routing provenance comes from the base SDK and is **off by
   default**. Set `OPENBOX_OPENROUTER_PROVENANCE=true` to turn it on: a governed
   model call to `openrouter.ai` then reports the serving provider, model, cost,
@@ -23,8 +24,8 @@
   closes the workflow. The OpenAI client wrapped it as "Connection error.", so
   callers saw a network failure and the session was left pending. A stopped
   tool's failed `ActivityCompleted` is sent before `WorkflowFailed`.
-- Requires base 2.2.0 to be published on npm; until then `npm ci` cannot
-  resolve `^2.2.0` and the lockfile is refreshed after publishing.
+- Requires base 2.3.0 to be published on npm; until then `npm ci` cannot
+  resolve `^2.3.0`. `package-lock.json` is regenerated after publishing.
 
 ## Previous: 3.0.1
 
