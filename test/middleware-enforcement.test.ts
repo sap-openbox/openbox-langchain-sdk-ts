@@ -151,6 +151,76 @@ describe("middleware enforcement (e2e)", () => {
     expect(warnings.some((w) => w.includes("after echo completed") && w.includes("review after the fact"))).toBe(true);
   });
 
+  it.each(["echo", "llm_call"])("logs a BLOCK on a completed %s at ERROR and continues", async (activityType) => {
+    const model = new FakeChatModel({ script: [aiToolCall("echo", { text: "x" }), aiFinal("done")] });
+    const errors: string[] = [];
+    const { agent, evaluates } = await buildGovernedAgent({
+      model,
+      tools: [makeEchoTool()],
+      route: (body) =>
+        body.event_type === "ActivityCompleted" && body.activity_type === activityType
+          ? { verdict: "block", reason: "output denied" }
+          : { verdict: "allow" },
+      mwOptions: { logger: { warn: () => {}, error: (message: string) => errors.push(message) } }
+    });
+
+    const result = await agent.invoke(humanTurn("use tool"));
+
+    expect(String(result.messages.at(-1)?.content)).toBe("done");
+    expect(errors[0]).toContain(`BLOCK returned after ${activityType} completed`);
+    expect(errors[0]).toContain("output denied");
+    expect(has(evaluates, "WorkflowCompleted")).toBe(true);
+  });
+
+  it.each(["echo", "llm_call"])("stops the run on a HALT on a completed %s", async (activityType) => {
+    const model = new FakeChatModel({ script: [aiToolCall("echo", { text: "x" }), aiFinal("done")] });
+    let toolRuns = 0;
+    const errors: string[] = [];
+    const { agent, evaluates } = await buildGovernedAgent({
+      model,
+      tools: [makeEchoTool(() => (toolRuns += 1))],
+      route: (body) =>
+        body.event_type === "ActivityCompleted" && body.activity_type === activityType
+          ? { verdict: "halt", reason: "output denied" }
+          : { verdict: "allow" },
+      mwOptions: { logger: { warn: () => {}, error: (message: string) => errors.push(message) } }
+    });
+
+    await expect(agent.invoke(humanTurn("use tool"))).rejects.toMatchObject({ name: "GovernanceHaltError" });
+
+    // The halted output feeds no further call.
+    expect(model.callCount).toBe(1);
+    expect(toolRuns).toBe(activityType === "echo" ? 1 : 0);
+    expect(errors).toHaveLength(1);
+    expect(errors[0]).toContain(`HALT returned after ${activityType} completed`);
+    const completions = evaluates.filter(
+      (e) => e.body.event_type === "ActivityCompleted" && e.body.activity_type === activityType
+    );
+    expect(completions).toHaveLength(1);
+    expect(eventTypes(evaluates).at(-1)).toBe("WorkflowFailed");
+    expect(has(evaluates, "WorkflowCompleted")).toBe(false);
+  });
+
+  it("stops the run on a HALT on a failed tool's completion", async () => {
+    const model = new FakeChatModel({ script: [aiToolCall("echo", { text: "x" }), aiFinal("done")] });
+    const { agent, evaluates } = await buildGovernedAgent({
+      model,
+      tools: [
+        makeEchoTool(() => {
+          throw new Error("tool broke");
+        })
+      ],
+      route: (body) =>
+        body.event_type === "ActivityCompleted" && body.activity_type === "echo"
+          ? { verdict: "halt" }
+          : { verdict: "allow" },
+      mwOptions: { logger: { warn: () => {} } }
+    });
+
+    await expect(agent.invoke(humanTurn("use tool"))).rejects.toMatchObject({ name: "GovernanceHaltError" });
+    expect(eventTypes(evaluates).at(-1)).toBe("WorkflowFailed");
+  });
+
   it("surfaces a hook-level block wrapped by the model client as the governance error", async () => {
     // A provider client (e.g. OpenAI) reports a governed fetch refusal as
     // "Connection error." with the GovernanceBlockedError as its cause.

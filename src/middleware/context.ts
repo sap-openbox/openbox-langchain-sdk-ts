@@ -17,7 +17,9 @@ import {
   GovernanceBlockedError,
   GovernanceHaltError,
   GuardrailsValidationError,
+  Verdict,
   verdictRequiresApproval,
+  verdictShouldStop,
   type ErrorInfo,
   type EvaluationResult,
   type EventEnvelope
@@ -59,22 +61,52 @@ export async function sendTelemetry(
 }
 
 /**
- * Log a REQUIRE_APPROVAL returned on a model or tool ActivityCompleted. The
- * call already ran, so there is nothing left to gate: the run continues
- * without waiting, as in the other OpenBox SDKs — this only says why the
- * request stays pending on the dashboard.
+ * Log a stop or REQUIRE_APPROVAL verdict returned on a model or tool
+ * ActivityCompleted. The call already ran, so there is nothing left to gate:
+ * an approval is not waited for, and stays pending on the dashboard.
  */
 export function noteCompletionVerdict(
   ctx: MiddlewareContext,
   result: EvaluationResult | null,
   activityType: string
 ): void {
-  if (result === null || !verdictRequiresApproval(result.verdict)) return;
-  (ctx.options.logger ?? console).warn(
-    `REQUIRE_APPROVAL returned after ${activityType} completed; continuing without waiting. ` +
-      "Match the rule on ActivityStarted to gate the operation." +
-      (result.reason ? ` Reason: ${result.reason}` : "")
-  );
+  if (result === null) return;
+  const logger = ctx.options.logger ?? console;
+  const advice =
+    "Match the rule on ActivityStarted to gate the operation." +
+    (result.reason ? ` Reason: ${result.reason}` : "");
+  if (verdictShouldStop(result.verdict)) {
+    const message =
+      `${result.verdict.toUpperCase()} returned after ${activityType} completed; ` +
+      `the operation already ran. ${advice}`;
+    if (logger.error) logger.error(message);
+    else logger.warn(message);
+  } else if (verdictRequiresApproval(result.verdict)) {
+    logger.warn(
+      `REQUIRE_APPROVAL returned after ${activityType} completed; continuing without waiting. ${advice}`
+    );
+  }
+}
+
+/**
+ * Act on the verdict of a model or tool ActivityCompleted: log it, and on a
+ * HALT close the workflow and throw, so the output feeds no further call. A
+ * BLOCK refuses one operation, which has already run, so the run continues.
+ */
+export async function enforceCompletion(
+  ctx: MiddlewareContext,
+  turn: ObTurn,
+  result: EvaluationResult | null,
+  activityType: string
+): Promise<void> {
+  noteCompletionVerdict(ctx, result, activityType);
+  if (result?.verdict !== Verdict.HALT) return;
+  try {
+    ctx.runtime.adapter.raiseLifecycleBlocked(result);
+  } catch (error) {
+    await closeWorkflow(ctx, turn, toErrorInfo(error));
+    throw error;
+  }
 }
 
 /**

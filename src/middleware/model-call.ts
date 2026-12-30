@@ -14,9 +14,9 @@ import {
 } from "../lifecycle-events-redaction.js";
 import { extractResponseMetadata } from "../lifecycle-events-envelopes.js";
 import {
+  enforceCompletion,
   enforceGate,
   identityFor,
-  noteCompletionVerdict,
   runGoverned,
   sendTelemetry,
   type Awaitable,
@@ -103,5 +103,5 @@ async function sendCompletion(
       result: extractResponseMetadata(response)
     })
   );
-  noteCompletionVerdict(ctx, completed, LLM_ACTIVITY_TYPE);
+  await enforceCompletion(ctx, turn, completed, LLM_ACTIVITY_TYPE);
 }

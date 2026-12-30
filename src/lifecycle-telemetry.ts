@@ -11,7 +11,8 @@
 //   - Return the `EvaluationResult` (so a caller can stash/inspect a verdict) or
 //     `null` on any evaluate-level failure (network/API, auth/signing,
 //     malformed body). A telemetry-only BLOCK/HALT/REQUIRE_APPROVAL verdict is
-//     returned for the caller to stash/log — never thrown after work ran.
+//     returned for the caller to act on — never thrown from here. The
+//     middleware logs it, and stops the run on a HALT (enforceCompletion).
 //
 // This intentionally wraps the raw client: the base SDK exposes no non-enforcing
 // lifecycle evaluate, and this is the sanctioned post-work telemetry pattern,
@@ -27,6 +28,8 @@ import type { OpenBoxRuntime } from "@openbox-ai/openbox-sdk-ts/runtime";
 /** Minimal logger sink for diagnostics (a subset of console). */
 export interface Logger {
   warn(message: string, ...args: unknown[]): void;
+  /** Used for a BLOCK or HALT on finished work; `warn` gets it when absent. */
+  error?(message: string, ...args: unknown[]): void;
 }
 
 export interface TelemetryEvaluateOptions {
