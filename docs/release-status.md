@@ -2,20 +2,27 @@
 
 ## Version: 3.1.0
 
-- Requires `@openbox-ai/openbox-sdk-ts` `^2.2.0`, which adds OpenRouter routing
-  provenance: a governed model call to `openrouter.ai` (the middleware already
-  runs each model call inside its `llm_call` activity scope, with the base
-  instrumentation installed) reports the serving provider, model, cost, token
-  usage and requested-vs-honored routing to the agent's Provenance tab, and the
-  client waits for the session's lookups before `WorkflowCompleted`. No adapter
-  code is needed for it. `OPENBOX_OPENROUTER_PROVENANCE=false` turns it off.
-- A REQUIRE_APPROVAL returned on a model or tool `ActivityCompleted` is now
-  logged (it was ignored silently). The call already ran, so the run still
-  continues without waiting — the same behavior as the other OpenBox SDKs.
+- Requires `@openbox-ai/openbox-sdk-ts` `^2.2.0`.
+- OpenRouter routing provenance comes from the base SDK and is **off by
+  default**. Set `OPENBOX_OPENROUTER_PROVENANCE=true` to turn it on: a governed
+  model call to `openrouter.ai` then reports the serving provider, model, cost,
+  token usage and requested-vs-honored routing to the agent's Provenance tab,
+  and the client waits for the session's lookups before `WorkflowCompleted`.
+  Each OpenRouter call then costs one extra metered evaluate. It needs the base
+  instrumentation, which the middleware installs by default.
+- A verdict returned on a model or tool `ActivityCompleted`, after the call has
+  run, is no longer ignored. A HALT is logged at ERROR, closes the workflow and
+  throws `GovernanceHaltError`, so the output feeds no further call. A BLOCK is
+  logged at ERROR and the run continues. A REQUIRE_APPROVAL is logged as a
+  warning and the run continues without waiting. Match the rule on
+  `ActivityStarted` to stop the call itself.
+- `Logger` has an optional `error` method for those ERROR lines; a logger
+  without one gets them through `warn`.
 - A governance stop raised inside a model call or tool body (a hook-level
   BLOCK/HALT on the provider's `fetch`) is surfaced as the governance error and
   closes the workflow. The OpenAI client wrapped it as "Connection error.", so
-  callers saw a network failure and the session was left pending.
+  callers saw a network failure and the session was left pending. A stopped
+  tool's failed `ActivityCompleted` is sent before `WorkflowFailed`.
 - Requires base 2.2.0 to be published on npm; until then `npm ci` cannot
   resolve `^2.2.0` and the lockfile is refreshed after publishing.
 

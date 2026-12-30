@@ -33,7 +33,8 @@ Two entry points. The root is import-light (`@langchain/core` only); the full
 - `extractHumanTurnPrompt`, `coerceRedactedText`, `buildRedactedUserMessage`.
 - `evaluateLifecycleTelemetryOnly(runtime, event, { logger? })` — the
   non-enforcing send used by every completion/observer event. Returns the
-  `EvaluationResult`, or `null` on an evaluate-level failure. Never enforces.
+  `EvaluationResult`, or `null` on an evaluate-level failure. Never enforces
+  (the middleware itself stops the run on a HALT it returns).
 
 ## `@openbox-ai/openbox-langchain-sdk/middleware` (enforcement)
 

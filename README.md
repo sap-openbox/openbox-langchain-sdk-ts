@@ -100,6 +100,10 @@ Environment prefix `OPENBOX_LANGCHAIN_*` layered over global `OPENBOX_*`. See th
 base SDK for the full config surface. On-API-error posture defaults to
 `fail_open`; set `onApiError: "fail_closed"` for destructive agents.
 
+OpenRouter routing provenance is off by default. Set
+`OPENBOX_OPENROUTER_PROVENANCE=true` to report which provider served each
+`openrouter.ai` model call; each such call then costs one extra metered evaluate.
+
 ### Agent identity verification (OpenBox DID, Okta AI Agent, or Keycloak workload)
 
 `createOpenBoxLangChainMiddleware`/`buildMiddlewareRuntime` forward the tagged

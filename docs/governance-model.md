@@ -30,12 +30,17 @@ governance gate. Do not present it as one.
 | `wrapModelCall` start | middleware / `runtime.evaluateLifecycle` (first call reuses the pre-screen) | **enforce** |
 | `wrapToolCall` start | middleware / `runtime.evaluateLifecycle` | **enforce** |
 | `WorkflowCompleted` (afterAgent) | middleware / telemetry evaluator | telemetry-only |
-| All completions (model/tool) | middleware / telemetry evaluator | telemetry-only |
+| All completions (model/tool) | middleware / telemetry evaluator | after the fact: HALT stops the run, BLOCK and REQUIRE_APPROVAL are only logged |
 | All callback sends | callback / telemetry evaluator | observability-only |
 
 Every enforcing gate that blocks sends `workflowFailed` and marks the turn
 closed **before** throwing, so workflow-closure telemetry is never lost on a
 blocked run (the success-path `afterAgent` hook does not run after a throw).
+
+A verdict on a completion cannot undo the call, which has already run. A HALT is
+logged at ERROR, closes the workflow and throws, so the output feeds no further
+call. A BLOCK is logged at ERROR and a REQUIRE_APPROVAL as a warning; the run
+continues. Match the rule on `ActivityStarted` to stop the call itself.
 
 ## Single active runtime (instrumentation)
 
